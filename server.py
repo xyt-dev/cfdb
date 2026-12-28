@@ -766,6 +766,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self._send(200, f.read(), "application/javascript; charset=utf-8")
             except OSError:
                 self._send(404, b"not found", "text/plain")
+        elif u.path == "/practice_filters.js":
+            try:
+                with open(os.path.join(ROOT, "practice_filters.js"), "rb") as f:
+                    self._send(200, f.read(), "application/javascript; charset=utf-8")
+            except OSError:
+                self._send(404, b"not found", "text/plain")
         elif u.path.endswith(".html") and "/" not in u.path[1:-5]:
             # 通用静态页面（test.html 等调试页）
             try:

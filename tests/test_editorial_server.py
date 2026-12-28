@@ -254,6 +254,24 @@ class EditorialServerTests(unittest.TestCase):
             self.assertEqual(body, source)
             self.assertEqual(nested_status, 404)
 
+    def test_practice_filters_static_route_is_exact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = b"window.CFDBPracticeFilters = {};\n"
+            (root / "practice_filters.js").write_bytes(source)
+            with patch.object(server, "ROOT", str(root)):
+                status, headers, body = self.request("/practice_filters.js")
+                nested_status, _, _ = self.request("/nested/practice_filters.js")
+
+            self.assertEqual(status, 200)
+            self.assertEqual(
+                headers["Content-Type"],
+                "application/javascript; charset=utf-8",
+            )
+            self.assertEqual(headers["Cache-Control"], "no-store")
+            self.assertEqual(body, source)
+            self.assertEqual(nested_status, 404)
+
     def test_opaque_origin_font_response_has_narrow_cors_header(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

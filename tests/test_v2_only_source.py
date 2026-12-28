@@ -69,7 +69,7 @@ class V2OnlySourceTests(unittest.TestCase):
 
 
     def test_runtime_source_has_no_legacy_modules_routes_or_reader_keys(self):
-        paths = [*ROOT.glob("*.py"), ROOT / "index.html", ROOT / "reader_payload.js"]
+        paths = [*ROOT.glob("*.py"), ROOT / "index.html", ROOT / "reader_payload.js", ROOT / "practice_filters.js"]
         forbidden = (
             "editorial_cache",
             "html2md",
