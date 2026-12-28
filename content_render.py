@@ -103,6 +103,7 @@ _STATEMENT_ROLE_ELEMENTS = {
     "sample": ("section", "cf-sample"),
     "sample_input": ("section", "cf-sample-input"),
     "sample_output": ("section", "cf-sample-output"),
+    "sample_interaction": ("section", "cf-sample-interaction"),
     "note": ("section", "cf-note"),
     "interaction": ("section", "cf-interaction"),
     "scoring": ("section", "cf-scoring"),

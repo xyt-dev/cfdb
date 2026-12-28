@@ -196,7 +196,9 @@ function loadQsharpBrowserContext() {
 	return context;
 }
 
-function codeElement(id, className, code, inSample = false) {
+function codeElement(id, className, code, sampleClass = false) {
+	const ancestorClass =
+		sampleClass === true ? "cf-sample-input" : sampleClass || "";
 	return {
 		id,
 		className,
@@ -206,7 +208,14 @@ function codeElement(id, className, code, inSample = false) {
 		dataset: {},
 		parentNode: { className: "" },
 		classList: { add: () => {} },
-		closest: () => (inSample ? { className: "cf-sample-input" } : null),
+		closest: (selector) => {
+			if (!ancestorClass) return null;
+			const matched = String(selector || "")
+				.split(",")
+				.map((part) => part.trim())
+				.includes(`.${ancestorClass}`);
+			return matched ? { className: ancestorClass } : null;
+		},
 	};
 }
 
@@ -262,23 +271,31 @@ test("iframe syntax highlighting colors Q# but skips statement samples", () => {
 	const end = source.indexOf("/* 图片加载失败", start);
 	assert.ok(start >= 0 && end > start);
 	const script = source.slice(start, end);
-	const sample = codeElement("sample", "language-qsharp", qsharp1001Code, true);
+	const sample = codeElement("sample", "language-qsharp", qsharp1001Code, "cf-sample-input");
+	const interactionSample = codeElement(
+		"interaction-sample",
+		"language-qsharp",
+		qsharp1001Code,
+		"cf-sample-interaction",
+	);
 	const editorial = codeElement("editorial", "language-qsharp", qsharp1001Code);
 	const plain = codeElement("plain", "", "1 2\n3 4\n");
 	const context = loadQsharpBrowserContext();
 	context.document = {
 		querySelectorAll: (selector) => {
 			assert.equal(selector, "pre code");
-			return [sample, editorial, plain];
+			return [sample, interactionSample, editorial, plain];
 		},
 	};
 
 	vm.runInContext(script, context, { filename: "reader-highlight.js" });
 
 	assert.equal(sample.innerHTML, qsharp1001Code);
+	assert.equal(interactionSample.innerHTML, qsharp1001Code);
 	assert.match(editorial.innerHTML, /hljs-keyword[^>]*>operation/);
 	assert.equal(editorial.dataset.highlighted, "yes");
 	assert.equal(plain.innerHTML, "1 2\n3 4\n");
+	assert.match(source, /\.cf-sample-interaction\s*\{\s*grid-column:\s*1\s*\/\s*-1;\s*\}/);
 });
 
 test("rebuild and default controls use a dedicated filter-card row", () => {

@@ -73,6 +73,44 @@ class StatementRenderTests(unittest.TestCase):
         self.assertEqual(html.count("<h3>Input</h3>"), 2)
         self.assertEqual(html.count("<h3>Output</h3>"), 2)
 
+    def test_statement_interaction_log_sample_renders_semantic_section(self):
+        document = document_with(
+            Node(
+                kind="section",
+                attrs={"role": "samples"},
+                children=[
+                    Node(
+                        kind="section",
+                        attrs={"role": "sample"},
+                        children=[
+                            Node(
+                                kind="section",
+                                attrs={"role": "sample_interaction"},
+                                children=[
+                                    Node(
+                                        kind="heading",
+                                        attrs={"level": 3},
+                                        children=[Node(kind="text", text="Interaction log")],
+                                    ),
+                                    Node(kind="code_block", text="< 2\n> ? 1 1\n"),
+                                ],
+                            )
+                        ],
+                    )
+                ],
+            )
+        )
+
+        html = render_statement_html(document)
+
+        self.assertEqual(
+            html,
+            '<section class="cf-samples"><section class="cf-sample">'
+            '<section class="cf-sample-interaction"><h3>Interaction log</h3>'
+            "<pre><code>&lt; 2\n&gt; ? 1 1\n</code></pre>"
+            "</section></section></section>",
+        )
+
     def test_old_limit_ir_receives_colons_without_rebuild(self):
         document = document_with(
             Node(

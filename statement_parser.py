@@ -92,7 +92,30 @@ def _preformatted_text(node: SourceNode) -> str:
         return node.text
     if node.tag == "br":
         return "\n"
-    value = "".join(_preformatted_text(child) for child in node.children)
+    has_interaction_lines = any(
+        "interaction-log-line" in class_tokens(child)
+        for child in node.children
+    )
+    parts: list[str] = []
+    for index, child in enumerate(node.children):
+        chunk = _preformatted_text(child)
+        if (
+            "interaction-log-line" in class_tokens(child)
+            and not chunk.endswith("\n")
+            and index + 1 < len(node.children)
+            and not (
+                node.children[index + 1].tag == "#text"
+                and node.children[index + 1].text.startswith(("\n", "\r"))
+            )
+        ):
+            chunk += "\n"
+        parts.append(chunk)
+    value = "".join(parts)
+    if has_interaction_lines:
+        if value.startswith("\r\n"):
+            value = value[2:]
+        elif value.startswith("\n"):
+            value = value[1:]
     if "test-example-line" in class_tokens(node) and not value.endswith("\n"):
         value += "\n"
     return value
@@ -208,6 +231,9 @@ class _StatementMapper:
             if "sample-test" in classes:
                 samples.children.extend(self._map_explicit_samples(child))
                 continue
+            if "interaction-log" in classes:
+                samples.children.append(self._make_interaction_sample(child))
+                continue
             if "input" in classes:
                 pending_input = child
                 continue
@@ -240,6 +266,11 @@ class _StatementMapper:
                 samples.append(self._make_sample(pending_input, child))
                 pending_input = None
                 continue
+            if "interaction-log" in classes:
+                if pending_input is not None:
+                    raise ParseError("invalid-sample-pair")
+                samples.append(self._make_interaction_sample(child))
+                continue
             raise ParseError("invalid-sample-pair")
         if pending_input is not None:
             raise ParseError("invalid-sample-pair")
@@ -250,6 +281,13 @@ class _StatementMapper:
         sample.children = [
             self._map_sample_part(input_source, "sample_input"),
             self._map_sample_part(output_source, "sample_output"),
+        ]
+        return sample
+
+    def _make_interaction_sample(self, interaction_source: SourceNode) -> ContentNode:
+        sample = self._new_node("section", attrs={"role": "sample"})
+        sample.children = [
+            self._map_sample_part(interaction_source, "sample_interaction"),
         ]
         return sample
 
