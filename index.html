@@ -2596,13 +2596,14 @@ blockquote { border-left:3px solid ${c.border}; margin:10px 0; padding:2px 14px;
   margin:18px 0;
 }
 .cf-sample { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:12px; margin:12px 0; }
-.cf-sample-input, .cf-sample-output {
+.cf-sample-input, .cf-sample-output, .cf-sample-interaction {
   min-width:0; border:1px solid ${c.border}; border-radius:8px; background:${c.surface}; padding:10px;
 }
-.cf-sample-input > h3, .cf-sample-output > h3 {
+.cf-sample-interaction { grid-column:1 / -1; }
+.cf-sample-input > h3, .cf-sample-output > h3, .cf-sample-interaction > h3 {
   margin:0 0 6px; color:${c.accent}; font:700 13px/1.4 ${sansStack};
 }
-.cf-sample-input pre, .cf-sample-output pre { margin:0; border:0; padding:8px; background:transparent; }
+.cf-sample-input pre, .cf-sample-output pre, .cf-sample-interaction pre { margin:0; border:0; padding:8px; background:transparent; }
 .cf-note, .cf-interaction, .cf-scoring {
   border-left:3px solid ${c.accent}; border-radius:0 8px 8px 0; background:${c.surface}; padding:8px 14px;
 }
@@ -2691,7 +2692,7 @@ document.addEventListener('toggle', function (e) {
 /* 代码块语法高亮：仅高亮带语言标注且不属于题面样例的代码块 */
 document.querySelectorAll('pre code').forEach(function(el){
   try {
-    if (el.className && el.className.indexOf('language-') === 0 && !el.closest('.cf-sample-input, .cf-sample-output')) {
+    if (el.className && el.className.indexOf('language-') === 0 && !el.closest('.cf-sample-input, .cf-sample-output, .cf-sample-interaction')) {
       hljs.highlightElement(el);
     }
   } catch(e) {}

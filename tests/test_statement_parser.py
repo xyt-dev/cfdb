@@ -204,6 +204,9 @@ class StatementParserTests(unittest.TestCase):
             "duplicate-input": input_node + input_node + output_node,
             "trailing-input": input_node,
             "intervening-node": input_node + "<p>unexpected</p>" + output_node,
+            "intervening-interaction-log": input_node
+            + '<div class="interaction-log"><div class="title">Interaction log</div><pre>&lt; 1</pre></div>'
+            + output_node,
         }
 
         for name, children in cases.items():
@@ -243,6 +246,76 @@ class StatementParserTests(unittest.TestCase):
                 index="A",
                 source_url="https://codeforces.com/contest/1000/problem/A",
             )
+
+    def test_interaction_log_samples_parse_wrapped_compact_and_unwrapped(self):
+        document = parse_statement_html(
+            """
+            <div class="problem-statement">
+              <div class="header"><div class="title">B. Secret String Patterns</div></div>
+              <div class="problem-description"><p>Interactive task.</p></div>
+              <div class="sample-tests">
+                <div class="section-title">Example</div>
+                <div class="sample-test">
+                  <div class="interaction-log interactionLog">
+                    <div class="title">Interaction log</div>
+                    <pre data-content="&lt; 2&#10;&gt; ? 1 1">
+<span class="interaction-log-line IN"><span class="direction" title="input">&lt; </span>2</span>
+<span class="interaction-log-line OUT"><span class="direction" title="output">&gt; </span>? 1 1</span></pre>
+                  </div>
+                  <div class="interaction-log interactionLog">
+                    <div class="title">Лог взаимодействия</div>
+                    <pre><span class="interaction-log-line IN"><span class="direction">&lt; </span>5</span><span class="interaction-log-line OUT"><span class="direction">&gt; </span>! YES</span></pre>
+                  </div>
+                </div>
+                <div class="interaction-log">
+                  <div class="title">Direct Log</div>
+                  <pre>&lt; 1
+&gt; ! 1</pre>
+                </div>
+              </div>
+            </div>
+            """,
+            problem_code="2280B",
+            contest_id="2280",
+            index="B",
+            source_url="https://codeforces.com/contest/2280/problem/B",
+        )
+
+        samples = _nodes_with_role(document.root, "sample")
+        self.assertEqual(len(samples), 3)
+        for sample in samples:
+            self.assertEqual(
+                [child.attrs["role"] for child in sample.children],
+                ["sample_interaction"],
+            )
+        parts = _nodes_with_role(document.root, "sample_interaction")
+        self.assertEqual([part.children[0].attrs for part in parts], [{"level": 3}] * 3)
+        self.assertEqual(
+            [_plain_text(part.children[0]) for part in parts],
+            ["Interaction log", "Лог взаимодействия", "Direct Log"],
+        )
+        code_blocks = [
+            child.text
+            for part in parts
+            for child in part.children
+            if child.kind == "code_block"
+        ]
+        self.assertEqual(
+            code_blocks,
+            [
+                "< 2\n> ? 1 1",
+                "< 5\n> ! YES",
+                "< 1\n> ! 1",
+            ],
+        )
+        html = render_statement_html(document)
+        self.assertEqual(html.count('class="cf-sample"'), 3)
+        self.assertEqual(html.count('class="cf-sample-interaction"'), 3)
+        self.assertIn(
+            '<section class="cf-sample-interaction"><h3>Interaction log</h3>'
+            "<pre><code>&lt; 2\n&gt; ? 1 1</code></pre></section>",
+            html,
+        )
 
     def test_localized_labels_do_not_determine_section_identity(self):
         document = self.parse_fixture(
