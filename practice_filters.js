@@ -108,9 +108,12 @@
 	function filterAndSortProblems(problems, state) {
 		const list = Array.isArray(problems) ? problems : [];
 		const s = normalizeFilterState(state);
-		const rmin = parseInt(s.rmin, 10) || 0;
-		const rmax = parseInt(s.rmax, 10) || 99999;
-		const solved = parseInt(s.solved, 10) || 0;
+		const parsedRmin = parseInt(s.rmin, 10);
+		const parsedRmax = parseInt(s.rmax, 10);
+		const parsedSolved = parseInt(s.solved, 10);
+		const rmin = Number.isNaN(parsedRmin) ? 0 : parsedRmin;
+		const rmax = Number.isNaN(parsedRmax) ? 99999 : parsedRmax;
+		const solved = Number.isNaN(parsedSolved) ? 0 : parsedSolved;
 		const q = s.search.trim().toLowerCase();
 		const tagSet = s.tags.length ? new Set(s.tags) : null;
 
