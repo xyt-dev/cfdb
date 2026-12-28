@@ -198,6 +198,29 @@ test("filterAndSortProblems supports status, OR/AND tags, missing tags, and defa
 	);
 });
 
+test("filterAndSortProblems honors rmax=0 without coercing to unbounded", () => {
+	const problems = [
+		{ id: "1000A", contestId: 1000, index: "A", rating: 1200, solvedCount: 500, tags: [] },
+		{ id: "1900B", contestId: 1900, index: "B", rating: null, solvedCount: 100, tags: [] },
+	];
+	assert.deepEqual(
+		filterAndSortProblems(problems, { rmax: "0" }).items.map((p) => p.id),
+		["1900B"],
+	);
+	assert.deepEqual(
+		filterAndSortProblems(problems, { rmax: 0 }).items.map((p) => p.id),
+		["1900B"],
+	);
+	assert.deepEqual(
+		filterAndSortProblems([problems[0]], { rmax: "0" }).items,
+		[],
+	);
+	assert.deepEqual(
+		filterAndSortProblems(problems, { rmax: "" }).items.map((p) => p.id),
+		["1900B", "1000A"],
+	);
+});
+
 test("pickRandomProblem handles empty lists, prefers unsolved, falls back when all solved, and clamps rng", () => {
 	assert.equal(
 		pickRandomProblem([], { preferUnsolved: true, rng: () => 0 }),
