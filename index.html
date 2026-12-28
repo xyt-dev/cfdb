@@ -8,6 +8,7 @@
     <script src="/vendor/highlight.min.js"></script>
     <script src="/vendor/highlight-qsharp.js"></script>
     <script src="/reader_payload.js"></script>
+    <script src="/practice_filters.js"></script>
     <style>
       /* ═══ CodeNewRoman Nerd Font（本地，零 CDN）═══ */
       @font-face {
@@ -215,6 +216,7 @@
       .filter-actions {
         grid-column: 1 / -1;
         display: flex;
+        flex-wrap: wrap;
         justify-content: flex-end;
         gap: 10px;
         margin: 0;
@@ -245,6 +247,9 @@
       }
       .filters > .filter-actions {
         min-height: 24px;
+      }
+      .filters > .tag-bar {
+        min-height: 0;
       }
       /* 数字输入框去掉上下增减按钮（Chrome/Edge spin button + Firefox 原生） */
       input[type="number"]::-webkit-inner-spin-button,
@@ -285,8 +290,48 @@
       .reset-btn:hover {
         border-color: var(--accent);
       }
-      .tag-chips {
+      .tag-bar {
         grid-column: 1 / -1;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .tag-mode-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .tag-mode-label {
+        font-size: 12px;
+        color: var(--subtext);
+        white-space: nowrap;
+      }
+      .tag-mode-group {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        overflow: hidden;
+        background: var(--surface2);
+      }
+      .tag-mode-btn {
+        background: transparent;
+        color: var(--subtext);
+        border: 0;
+        padding: 3px 10px;
+        font-size: 12px;
+        line-height: 18px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .tag-mode-btn:hover {
+        color: var(--text);
+      }
+      .tag-mode-btn.on {
+        background: var(--accent);
+        color: var(--bg);
+        font-weight: 600;
+      }
+      .tag-chips {
         display: flex;
         flex-wrap: wrap;
         gap: 6px;
@@ -318,6 +363,10 @@
       .stats-line b {
         color: var(--accent);
       }
+      .stats-solved {
+        color: var(--teal);
+        margin-left: 4px;
+      }
       .reset-btn.mini {
         position: static;
         flex: 0 0 88px;
@@ -334,6 +383,20 @@
       .reset-btn.mini.rebuild-btn {
         flex-basis: 138px;
         width: 138px;
+      }
+      .reset-btn.mini.practice-btn {
+        flex: 0 0 116px;
+        width: 116px;
+      }
+      .reset-btn.mini.practice-btn.on {
+        background: var(--accent);
+        color: var(--bg);
+        border-color: var(--accent);
+        font-weight: 600;
+      }
+      .reset-btn.mini.practice-btn.on:hover {
+        color: var(--bg);
+        opacity: 0.92;
       }
       .reset-btn.mini:hover {
         color: var(--text);
@@ -595,6 +658,13 @@
         color: var(--subtext);
         line-height: 1;
       }
+      .tags-masked {
+        font-size: 12px;
+        color: var(--subtext);
+        letter-spacing: 2px;
+        opacity: 0.7;
+        user-select: none;
+      }
       .link {
         color: var(--accent);
         text-decoration: none;
@@ -695,12 +765,35 @@
         min-width: 200px;
       }
       .detail-meta {
+        display: flex;
+        align-items: center;
+        gap: 8px;
         font-size: 12px;
         color: var(--subtext);
-        max-width: 340px;
+        max-width: 380px;
+        min-width: 0;
+      }
+      .detail-meta-text {
         white-space: nowrap; /* 单行：中英长度差异不引发换行/高度变化 */
         overflow: hidden;
         text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .reveal-tags-btn {
+        flex-shrink: 0;
+        background: var(--surface2);
+        color: var(--accent);
+        border: 1px solid var(--border);
+        border-radius: 5px;
+        padding: 2px 8px;
+        font-size: 11px;
+        line-height: 16px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .reveal-tags-btn:hover {
+        border-color: var(--accent);
+        color: var(--text);
       }
       .tabs {
         display: flex;
@@ -841,6 +934,25 @@
       <div class="filters">
         <div class="filter-actions">
           <button
+            id="random-btn"
+            class="reset-btn mini practice-btn"
+            data-i18n-title="randomProblemTitle"
+            title="Open a random problem from current results"
+            onclick="openRandomProblem()"
+          >
+            <span data-i18n="randomProblem">🎲 Random</span>
+          </button>
+          <button
+            id="hide-tags-btn"
+            class="reset-btn mini practice-btn"
+            aria-pressed="false"
+            data-i18n-title="hideTagsTitle"
+            title="Hide algorithm tags to avoid spoilers"
+            onclick="toggleHideTags()"
+          >
+            <span data-i18n="hideTags">🙈 Hide Tags</span>
+          </button>
+          <button
             id="rebuild-btn"
             class="reset-btn mini rebuild-btn"
             data-i18n-title="pendingCrawlListTitle"
@@ -883,6 +995,16 @@
           ><input type="number" id="f-solved" placeholder="0" />
         </div>
         <div>
+          <label data-i18n="status">Status</label>
+          <select id="f-status">
+            <option value="all" selected data-i18n-opt="statusAll">All</option>
+            <option value="unsolved" data-i18n-opt="statusUnsolved">
+              Unsolved
+            </option>
+            <option value="solved" data-i18n-opt="statusSolved">Solved</option>
+          </select>
+        </div>
+        <div>
           <label data-i18n="search">Search</label
           ><input
             type="text"
@@ -906,12 +1028,41 @@
             <option value="solved-asc" data-i18n-opt="solvedAsc">
               Solved ↑
             </option>
-            <option value="id-asc" selected data-i18n-opt="idAsc">ID ↑</option>
-            <option value="id-desc" data-i18n-opt="idDesc">ID ↓</option>
+            <option value="id-asc" data-i18n-opt="idAsc">ID ↑</option>
+            <option value="id-desc" selected data-i18n-opt="idDesc">
+              ID ↓
+            </option>
             <option value="name-asc" data-i18n-opt="nameAsc">Name</option>
           </select>
         </div>
-        <div class="tag-chips" id="tag-chips"></div>
+        <div class="tag-bar">
+          <div class="tag-mode-row">
+            <span class="tag-mode-label" data-i18n="tagMatch">Tag match</span>
+            <div class="tag-mode-group" role="group" aria-label="Tag match mode">
+              <button
+                id="tag-mode-or"
+                type="button"
+                class="tag-mode-btn on"
+                aria-pressed="true"
+                onclick="setTagMode('or')"
+                data-i18n="tagModeOr"
+              >
+                Any (OR)
+              </button>
+              <button
+                id="tag-mode-and"
+                type="button"
+                class="tag-mode-btn"
+                aria-pressed="false"
+                onclick="setTagMode('and')"
+                data-i18n="tagModeAnd"
+              >
+                All (AND)
+              </button>
+            </div>
+          </div>
+          <div class="tag-chips" id="tag-chips"></div>
+        </div>
       </div>
 
       <div class="stats-line" id="stats-line"></div>
@@ -1097,6 +1248,19 @@
           rebuildClose: "Close",
           reset: "Default",
           resetTitle: "Reset filters",
+          randomProblem: "🎲 Random",
+          randomProblemTitle: "Open a random problem from current results",
+          hideTags: "🙈 Hide Tags",
+          hideTagsTitle: "Hide algorithm tags to avoid spoilers",
+          tagsHidden: "Tags hidden",
+          showTags: "Show Tags",
+          status: "Status",
+          statusAll: "All",
+          statusUnsolved: "Unsolved",
+          statusSolved: "Solved",
+          tagMatch: "Tag match",
+          tagModeOr: "Any (OR)",
+          tagModeAnd: "All (AND)",
           ratingMin: "Min Rating",
           ratingMax: "Max Rating",
           solvedAtLeast: "Solved ≥",
@@ -1122,6 +1286,7 @@
           totalLine: "Total: {n} problems (rated: {r}, 800-3500)",
           filtered: "Filtered: ",
           problems: " problems",
+          solvedSummary: " ({n} solved)",
           noMatch: "No matching problems",
           open: "Open ↗",
           solvedBadge: "Solved by me",
@@ -1135,6 +1300,7 @@
           progress:
             "{stage}: {done}/{total} (fetched {fetched}, cached {cached}, failed {failed})",
           detailMeta: "Rating: {r} · Solved: {s} · {tags}",
+          detailMetaBase: "Rating: {r} · Solved: {s}",
           readerLoading: "Loading...",
           contentPending:
             "This content is being crawled and will appear automatically.",
@@ -1189,6 +1355,19 @@
           rebuildClose: "关闭",
           reset: "默认",
           resetTitle: "恢复默认筛选",
+          randomProblem: "🎲 随机一题",
+          randomProblemTitle: "从当前筛选结果中随机打开一题",
+          hideTags: "🙈 隐藏标签",
+          hideTagsTitle: "隐藏算法标签（防剧透模式）",
+          tagsHidden: "标签已隐藏",
+          showTags: "显示标签",
+          status: "做题状态",
+          statusAll: "全部",
+          statusUnsolved: "未做",
+          statusSolved: "已做",
+          tagMatch: "标签匹配",
+          tagModeOr: "任一 (OR)",
+          tagModeAnd: "全部 (AND)",
           ratingMin: "分数下限",
           ratingMax: "分数上限",
           solvedAtLeast: "解题数 ≥",
@@ -1214,6 +1393,7 @@
           totalLine: "共 {n} 题（有分数标注: {r} 题，范围 800-3500）",
           filtered: "筛选结果: ",
           problems: " 题",
+          solvedSummary: "（已做 {n} 题）",
           noMatch: "没有匹配的题目",
           open: "打开 ↗",
           solvedBadge: "已做过（有解题代码）",
@@ -1227,6 +1407,7 @@
           progress:
             "{stage}：{done}/{total}（已爬 {fetched}，已有 {cached}，失败 {failed}）",
           detailMeta: "分数: {r} · 解题: {s} · {tags}",
+          detailMetaBase: "分数: {r} · 解题: {s}",
           readerLoading: "加载中...",
           contentPending: "正在爬取该内容，完成后会自动显示。",
           noStatement: "暂时没有可用题面。",
@@ -1299,15 +1480,12 @@
         if (!currentProblem) return;
         $("detail-title").textContent =
           `${currentProblem.contestId}${currentProblem.index} — ${currentProblem.name}`;
-        $("detail-meta").textContent = t("detailMeta")
-          .replace("{r}", currentProblem.rating ?? "—")
-          .replace("{s}", fmt(currentProblem.solvedCount))
-          .replace("{tags}", currentProblem.tags.join(" / "));
+        renderDetailMeta();
         const reader = $("reader");
         reader.replaceChildren();
         if (tabCache[currentTab]) {
           reader.appendChild(contentFrame(tabCache[currentTab]));
-          if (currentTab === "statement") renderSolutions(reader);
+          if (currentTab === "statement") renderSolutions(reader, loadSeq);
         } else {
           loadTab(currentTab);
         }
@@ -1315,39 +1493,138 @@
 
       let ALL = [],
         FILTERED = [];
+      let filteredSolvedCount = 0;
       const PAGE = 50;
       let page = 1;
       const activeTags = new Set();
+      let tagMode = CFDBPracticeFilters.DEFAULT_TAG_MODE;
       let restorePage = 1;
+      let hideTags = false;
+      try {
+        hideTags = localStorage.getItem("cfdb-hide-tags") === "1";
+      } catch (e) {}
+      let tagsRevealedForCurrent = false;
+
+      function syncHideTagsButton() {
+        const btn = $("hide-tags-btn");
+        if (!btn) return;
+        btn.classList.toggle("on", hideTags);
+        btn.setAttribute("aria-pressed", String(hideTags));
+      }
+      function syncTagModeButtons() {
+        const orBtn = $("tag-mode-or");
+        const andBtn = $("tag-mode-and");
+        if (orBtn) {
+          orBtn.classList.toggle("on", tagMode === "or");
+          orBtn.setAttribute("aria-pressed", String(tagMode === "or"));
+        }
+        if (andBtn) {
+          andBtn.classList.toggle("on", tagMode === "and");
+          andBtn.setAttribute("aria-pressed", String(tagMode === "and"));
+        }
+      }
+      function currentFilterState(includePage = false) {
+        return {
+          rmin: $("f-rmin").value,
+          rmax: $("f-rmax").value,
+          solved: $("f-solved").value,
+          search: $("f-search").value,
+          sort: $("f-sort").value,
+          status: $("f-status") ? $("f-status").value : CFDBPracticeFilters.DEFAULT_STATUS,
+          tagMode,
+          tags: activeTags,
+          page: includePage ? page : 1,
+        };
+      }
+      function toggleHideTags() {
+        hideTags = !hideTags;
+        try {
+          localStorage.setItem("cfdb-hide-tags", hideTags ? "1" : "0");
+        } catch (e) {}
+        syncHideTagsButton();
+        if (currentProblem) {
+          renderDetailMeta();
+        } else {
+          render();
+        }
+      }
+      function setTagMode(mode) {
+        const next = mode === "and" ? "and" : "or";
+        if (next === tagMode) return;
+        tagMode = next;
+        syncTagModeButtons();
+        apply();
+        saveState();
+      }
+      function openRandomProblem() {
+        const status = $("f-status")
+          ? $("f-status").value
+          : CFDBPracticeFilters.DEFAULT_STATUS;
+        const picked = CFDBPracticeFilters.pickRandomProblem(FILTERED, {
+          preferUnsolved: status === "all",
+        });
+        if (picked) showDetail(picked);
+      }
+      function renderDetailMeta() {
+        if (!currentProblem) return;
+        const meta = $("detail-meta");
+        meta.replaceChildren();
+        const showTags = CFDBPracticeFilters.shouldShowProblemTags({
+          hideTags,
+          revealedForCurrent: tagsRevealedForCurrent,
+          currentTab,
+        });
+        const baseText = t("detailMetaBase")
+          .replace("{r}", currentProblem.rating ?? "—")
+          .replace("{s}", fmt(currentProblem.solvedCount));
+        if (showTags) {
+          const tagsText = (currentProblem.tags || []).join(" / ");
+          meta.appendChild(
+            el(
+              "span",
+              "detail-meta-text",
+              tagsText ? `${baseText} · ${tagsText}` : baseText,
+            ),
+          );
+        } else {
+          meta.appendChild(el("span", "detail-meta-text", baseText));
+          const btn = el("button", "reveal-tags-btn", t("showTags"));
+          btn.id = "reveal-tags-btn";
+          btn.type = "button";
+          btn.onclick = () => revealCurrentTags();
+          meta.appendChild(btn);
+        }
+      }
+      function revealCurrentTags() {
+        if (!currentProblem) return;
+        tagsRevealedForCurrent = true;
+        renderDetailMeta();
+      }
 
       /* 筛选状态持久化到 URL 参数（刷新/滚动天然保留，无写入竞态） */
       function saveState() {
         try {
-          const p = new URLSearchParams();
-          if ($("f-rmin").value) p.set("rmin", $("f-rmin").value);
-          if ($("f-rmax").value) p.set("rmax", $("f-rmax").value);
-          if ($("f-solved").value) p.set("solved", $("f-solved").value);
-          if ($("f-search").value) p.set("search", $("f-search").value);
-          if ($("f-sort").value !== "id-asc") p.set("sort", $("f-sort").value);
-          if (activeTags.size) p.set("tags", [...activeTags].join(","));
-          if (page > 1) p.set("page", page);
-          const qs = p.toString();
+          const qs = CFDBPracticeFilters.serializeFilterParams(
+            currentFilterState(true),
+          );
           const url = location.pathname + (qs ? "?" + qs : "") + location.hash;
           history.replaceState(null, "", url); // 不产生历史记录
         } catch (e) {}
       }
       function restoreState() {
         try {
-          const p = new URLSearchParams(location.search);
-          $("f-rmin").value = p.get("rmin") || "";
-          $("f-rmax").value = p.get("rmax") || "";
-          $("f-solved").value = p.get("solved") || "";
-          $("f-search").value = p.get("search") || "";
-          $("f-sort").value = p.get("sort") || "id-asc";
+          const state = CFDBPracticeFilters.parseFilterParams(location.search);
+          $("f-rmin").value = state.rmin;
+          $("f-rmax").value = state.rmax;
+          $("f-solved").value = state.solved;
+          $("f-search").value = state.search;
+          $("f-sort").value = state.sort;
+          if ($("f-status")) $("f-status").value = state.status;
+          tagMode = state.tagMode;
           activeTags.clear();
-          const tags = p.get("tags");
-          if (tags) tags.split(",").forEach((t) => activeTags.add(t));
-          restorePage = parseInt(p.get("page")) || 1;
+          state.tags.forEach((tag) => activeTags.add(tag));
+          restorePage = state.page;
+          syncTagModeButtons();
         } catch (e) {}
       }
 
@@ -1752,7 +2029,12 @@
         $("f-rmax").value = "";
         $("f-solved").value = "";
         $("f-search").value = "";
-        $("f-sort").value = "id-asc";
+        $("f-sort").value = CFDBPracticeFilters.DEFAULT_SORT;
+        if ($("f-status")) {
+          $("f-status").value = CFDBPracticeFilters.DEFAULT_STATUS;
+        }
+        tagMode = CFDBPracticeFilters.DEFAULT_TAG_MODE;
+        syncTagModeButtons();
         activeTags.clear();
         document
           .querySelectorAll(".tag-chips .chip.on")
@@ -1766,40 +2048,12 @@
 
       /* ═══ 筛选 + 排序 ═══ */
       function apply() {
-        const rmin = parseInt($("f-rmin").value) || 0;
-        const rmax = parseInt($("f-rmax").value) || 99999;
-        const solved = parseInt($("f-solved").value) || 0;
-        const q = $("f-search").value.trim().toLowerCase();
-        const sort = $("f-sort").value;
-
-        FILTERED = ALL.filter((p) => {
-          if (p.rating && (p.rating < rmin || p.rating > rmax)) return false;
-          if (!p.rating && rmin > 0) return false;
-          if (p.solvedCount < solved) return false;
-          if (activeTags.size && !p.tags.some((t) => activeTags.has(t)))
-            return false;
-          if (
-            q &&
-            !(
-              p.name.toLowerCase().includes(q) || p.id.toLowerCase().includes(q)
-            )
-          )
-            return false;
-          return true;
-        });
-
-        const cmp = {
-          "rating-desc": (a, b) => (b.rating || -1) - (a.rating || -1),
-          "rating-asc": (a, b) => (a.rating || 99999) - (b.rating || 99999),
-          "solved-desc": (a, b) => b.solvedCount - a.solvedCount,
-          "solved-asc": (a, b) => a.solvedCount - b.solvedCount,
-          "id-asc": (a, b) =>
-            a.contestId - b.contestId || a.index.localeCompare(b.index),
-          "id-desc": (a, b) =>
-            b.contestId - a.contestId || b.index.localeCompare(a.index),
-          "name-asc": (a, b) => a.name.localeCompare(b.name),
-        }[sort];
-        FILTERED.sort(cmp);
+        const result = CFDBPracticeFilters.filterAndSortProblems(
+          ALL,
+          currentFilterState(),
+        );
+        FILTERED = result.items;
+        filteredSolvedCount = result.solvedCount;
         page = 1;
         render();
       }
@@ -1828,11 +2082,19 @@
         const b = el("b", null, String(FILTERED.length));
         line.appendChild(b);
         line.appendChild(el("span", null, t("problems")));
+        line.appendChild(
+          el(
+            "span",
+            "stats-solved",
+            t("solvedSummary").replace("{n}", String(filteredSolvedCount)),
+          ),
+        );
+        const randomBtn = $("random-btn");
+        if (randomBtn) randomBtn.disabled = FILTERED.length === 0;
 
         const totalPages = Math.max(1, Math.ceil(FILTERED.length / PAGE));
         if (page > totalPages) page = totalPages;
         const slice = FILTERED.slice((page - 1) * PAGE, page * PAGE);
-
         const tb = $("tbody");
         tb.replaceChildren();
         if (!slice.length) {
@@ -1862,9 +2124,15 @@
           tr.appendChild(el("td", "solved", fmt(p.solvedCount)));
           const tagsTd = el("td", "tags-td");
           const tagsWrap = el("div", "tags-wrap");
-          p.tags
-            .slice(0, 4)
-            .forEach((t) => tagsWrap.appendChild(el("span", "mini-tag", t)));
+          if (hideTags) {
+            const mask = el("span", "tags-masked", "•••");
+            mask.title = t("tagsHidden");
+            tagsWrap.appendChild(mask);
+          } else {
+            p.tags
+              .slice(0, 4)
+              .forEach((tag) => tagsWrap.appendChild(el("span", "mini-tag", tag)));
+          }
           tagsTd.appendChild(tagsWrap);
           tr.appendChild(tagsTd);
           const linkTd = el("td", "link-td");
@@ -1958,16 +2226,14 @@
           } catch (e) {}
         }
         currentProblem = p;
+        tagsRevealedForCurrent = false;
         prioritySignals.clear();
         tabCache = {};
         currentTab = "statement";
         $("list-view").style.display = "none";
         $("detail-view").classList.add("show");
         $("detail-title").textContent = `${p.contestId}${p.index} — ${p.name}`;
-        $("detail-meta").textContent = t("detailMeta")
-          .replace("{r}", p.rating ?? "—")
-          .replace("{s}", fmt(p.solvedCount))
-          .replace("{tags}", p.tags.join(" / "));
+        renderDetailMeta();
         $("tab-statement").classList.add("on");
         $("tab-editorial").classList.remove("on");
         loadTab("statement");
@@ -1998,6 +2264,7 @@
         currentTab = tab;
         $("tab-statement").classList.toggle("on", tab === "statement");
         $("tab-editorial").classList.toggle("on", tab === "editorial");
+        renderDetailMeta();
         loadTab(tab);
       }
       function retryPendingContent(tab, seq) {
@@ -2496,6 +2763,8 @@ setTimeout(syncH, 800);setTimeout(syncH, 3000);
         const saved = localStorage.getItem("cfdb-theme");
         if (saved) document.documentElement.dataset.theme = saved;
       })();
+      syncHideTagsButton();
+      syncTagModeButtons();
 
       /* 事件绑定 */
       ["f-rmin", "f-rmax", "f-solved", "f-search"].forEach((id) =>
@@ -2504,10 +2773,12 @@ setTimeout(syncH, 800);setTimeout(syncH, 3000);
           saveState();
         }),
       );
-      $("f-sort").addEventListener("change", () => {
-        apply();
-        saveState();
-      });
+      ["f-sort", "f-status"].forEach((id) =>
+        $(id).addEventListener("change", () => {
+          apply();
+          saveState();
+        }),
+      );
 
       function parseHash() {
         const m = location.hash.match(/#\/problem\/(\d+)([A-Za-z0-9]+)/); // index 可含数字（A1/F2/01）
