@@ -1,3 +1,6 @@
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const {
@@ -265,4 +268,345 @@ test("shouldShowProblemTags obeys hideTags, per-problem reveal, and editorial ta
 		}),
 		true,
 	);
+});
+
+const INDEX_HTML_PATH = path.join(__dirname, "..", "index.html");
+
+function makeMockElement(id = "", tag = "div") {
+	const classes = new Set();
+	const attrs = new Map();
+	return {
+		id,
+		tagName: tag.toUpperCase(),
+		value: "",
+		textContent: "",
+		title: "",
+		disabled: false,
+		hidden: false,
+		href: "",
+		target: "",
+		type: "",
+		colSpan: 1,
+		style: {},
+		dataset: {},
+		children: [],
+		onclick: null,
+		classList: {
+			add: (...names) => names.forEach((n) => classes.add(n)),
+			remove: (...names) => names.forEach((n) => classes.delete(n)),
+			toggle: (name, force) => {
+				if (force === undefined) {
+					if (classes.has(name)) classes.delete(name);
+					else classes.add(name);
+				} else if (force) {
+					classes.add(name);
+				} else {
+					classes.delete(name);
+				}
+			},
+			contains: (name) => classes.has(name),
+		},
+		setAttribute(name, value) {
+			attrs.set(name, String(value));
+		},
+		getAttribute(name) {
+			return attrs.has(name) ? attrs.get(name) : null;
+		},
+		replaceChildren(...nodes) {
+			this.children = [...nodes];
+		},
+		appendChild(node) {
+			this.children.push(node);
+			return node;
+		},
+	};
+}
+
+function collectText(node) {
+	if (!node) return "";
+	const parts = [];
+	if (node.textContent) parts.push(node.textContent);
+	if (Array.isArray(node.children)) {
+		for (const child of node.children) parts.push(collectText(child));
+	}
+	return parts.join(" ");
+}
+
+function findById(node, id) {
+	if (!node) return null;
+	if (node.id === id) return node;
+	if (Array.isArray(node.children)) {
+		for (const child of node.children) {
+			const found = findById(child, id);
+			if (found) return found;
+		}
+	}
+	return null;
+}
+
+function loadIndexApp({ search = "", storage = {}, randomValue = 0 } = {}) {
+	const source = fs.readFileSync(INDEX_HTML_PATH, "utf8");
+	const scriptStartTag = "<script>\n      /* ═══ i18n";
+	const startIdx = source.indexOf(scriptStartTag);
+	assert.ok(startIdx >= 0, "main script block not found");
+	const scriptBodyStart = source.indexOf("\n", startIdx) + 1;
+	const bindIdx = source.indexOf("/* 事件绑定 */", scriptBodyStart);
+	assert.ok(bindIdx > scriptBodyStart, "event binding marker not found");
+	const script = source.slice(scriptBodyStart, bindIdx);
+
+	const elements = {
+		"f-rmin": makeMockElement("f-rmin", "input"),
+		"f-rmax": makeMockElement("f-rmax", "input"),
+		"f-solved": makeMockElement("f-solved", "input"),
+		"f-search": makeMockElement("f-search", "input"),
+		"f-sort": makeMockElement("f-sort", "select"),
+		"f-status": makeMockElement("f-status", "select"),
+		"tag-chips": makeMockElement("tag-chips", "div"),
+		"tag-mode-or": makeMockElement("tag-mode-or", "button"),
+		"tag-mode-and": makeMockElement("tag-mode-and", "button"),
+		"random-btn": makeMockElement("random-btn", "button"),
+		"hide-tags-btn": makeMockElement("hide-tags-btn", "button"),
+		"stats-line": makeMockElement("stats-line", "div"),
+		"total-line": makeMockElement("total-line", "div"),
+		tbody: makeMockElement("tbody", "tbody"),
+		pager: makeMockElement("pager", "div"),
+		"list-view": makeMockElement("list-view", "div"),
+		"detail-view": makeMockElement("detail-view", "div"),
+		"detail-title": makeMockElement("detail-title", "div"),
+		"detail-meta": makeMockElement("detail-meta", "div"),
+		"tab-statement": makeMockElement("tab-statement", "button"),
+		"tab-editorial": makeMockElement("tab-editorial", "button"),
+		reader: makeMockElement("reader", "div"),
+		"lang-btn": makeMockElement("lang-btn", "button"),
+	};
+	elements["f-sort"].value = DEFAULT_SORT;
+	elements["f-status"].value = DEFAULT_STATUS;
+
+	const store = new Map(Object.entries(storage));
+	const historyUrls = [];
+	const loc = { pathname: "/", search, hash: "" };
+	const context = vm.createContext({
+		console,
+		URLSearchParams,
+		Math: Object.assign(Object.create(Math), { random: () => randomValue }),
+		CFDBPracticeFilters: require("../practice_filters.js"),
+		CFDBReaderPayload: require("../reader_payload.js"),
+		localStorage: {
+			getItem: (k) => (store.has(k) ? store.get(k) : null),
+			setItem: (k, v) => store.set(k, String(v)),
+		},
+		location: loc,
+		history: {
+			replaceState: (_state, _title, url) => {
+				historyUrls.push(url);
+				const [pathAndSearch, hash = ""] = String(url).split("#");
+				const qIndex = pathAndSearch.indexOf("?");
+				loc.pathname =
+					qIndex >= 0 ? pathAndSearch.slice(0, qIndex) : pathAndSearch;
+				loc.search = qIndex >= 0 ? pathAndSearch.slice(qIndex) : "";
+				loc.hash = hash ? "#" + hash : "";
+			},
+			pushState: (_state, _title, url) => {
+				historyUrls.push(url);
+				if (String(url).startsWith("#")) loc.hash = String(url);
+			},
+			back: () => {},
+		},
+		document: {
+			title: "",
+			documentElement: { dataset: { theme: "gruvbox" } },
+			getElementById: (id) => elements[id] || null,
+			createElement: (tag) => makeMockElement("", tag),
+			querySelectorAll: () => [],
+			querySelector: () => null,
+		},
+		window: {
+			addEventListener: () => {},
+		},
+		fetch: () => new Promise(() => {}),
+		setTimeout: () => 0,
+		clearTimeout: () => {},
+	});
+	vm.runInContext(script, context, { filename: "index.html" });
+	const setAll = (list) => {
+		context.__seed = list;
+		vm.runInContext("ALL = __seed;", context);
+	};
+	return { context, elements, store, loc, historyUrls, setAll };
+}
+
+test("index.html wires practice_filters.js, controls, id-desc default, and full EN/ZH i18n parity", () => {
+	const source = fs.readFileSync(INDEX_HTML_PATH, "utf8");
+	assert.match(source, /<script src="\/practice_filters\.js"><\/script>/);
+	assert.match(source, /id="random-btn"/);
+	assert.match(source, /id="hide-tags-btn"/);
+	assert.match(source, /id="f-status"/);
+	assert.match(source, /id="tag-mode-or"/);
+	assert.match(source, /id="tag-mode-and"/);
+	assert.match(source, /<option value="id-desc" selected/);
+
+	const { context } = loadIndexApp();
+	const i18n = vm.runInContext("I18N", context);
+	for (const attr of [
+		"data-i18n",
+		"data-i18n-title",
+		"data-i18n-ph",
+		"data-i18n-opt",
+	]) {
+		const regex = new RegExp(`${attr}="([^"]+)"`, "g");
+		for (const match of source.matchAll(regex)) {
+			const key = match[1];
+			assert.ok(
+				Object.prototype.hasOwnProperty.call(i18n.en, key),
+				`missing I18N.en.${key}`,
+			);
+			assert.ok(
+				Object.prototype.hasOwnProperty.call(i18n.zh, key),
+				`missing I18N.zh.${key}`,
+			);
+		}
+	}
+});
+
+test("hideTags masks list and detail tags, survives language switch, reveals on click/editorial, and resets on next problem", () => {
+	const { context, elements, store, setAll } = loadIndexApp({
+		storage: { "cfdb-hide-tags": "1" },
+	});
+	const probA = {
+		id: "2000A",
+		contestId: 2000,
+		index: "A",
+		name: "Alpha",
+		rating: 1400,
+		solvedCount: 5000,
+		tags: ["dp", "trees"],
+		hasSolution: false,
+		url: "https://codeforces.com/contest/2000/problem/A",
+	};
+	const probB = {
+		id: "2001B",
+		contestId: 2001,
+		index: "B",
+		name: "Beta",
+		rating: 1600,
+		solvedCount: 3000,
+		tags: ["graphs", "binary search"],
+		hasSolution: true,
+		url: "https://codeforces.com/contest/2001/problem/B",
+	};
+	setAll([probA, probB]);
+	context.apply();
+
+	const listText = collectText(elements.tbody);
+	assert.equal(listText.includes("dp"), false);
+	assert.equal(listText.includes("graphs"), false);
+	assert.equal(elements["hide-tags-btn"].getAttribute("aria-pressed"), "true");
+
+	context.showDetail(probA);
+	const maskedMeta = collectText(elements["detail-meta"]);
+	assert.equal(maskedMeta.includes("dp"), false);
+	assert.equal(maskedMeta.includes("trees"), false);
+	assert.ok(findById(elements["detail-meta"], "reveal-tags-btn"));
+
+	// Review Focus #1: language toggle must keep unrevealed tags hidden
+	context.toggleLang();
+	const afterLangMeta = collectText(elements["detail-meta"]);
+	assert.equal(afterLangMeta.includes("dp"), false);
+	assert.ok(findById(elements["detail-meta"], "reveal-tags-btn"));
+
+	// Clicking reveal shows tags for probA and survives another language toggle
+	context.revealCurrentTags();
+	assert.match(collectText(elements["detail-meta"]), /dp \/ trees/);
+	assert.equal(findById(elements["detail-meta"], "reveal-tags-btn"), null);
+	context.toggleLang();
+	assert.match(collectText(elements["detail-meta"]), /dp \/ trees/);
+
+	// Review Focus #2: opening probB must re-hide tags
+	context.showDetail(probB);
+	const probBMeta = collectText(elements["detail-meta"]);
+	assert.equal(probBMeta.includes("graphs"), false);
+	assert.ok(findById(elements["detail-meta"], "reveal-tags-btn"));
+
+	// Switching to editorial reveals probB tags automatically
+	context.switchTab("editorial");
+	assert.match(collectText(elements["detail-meta"]), /graphs \/ binary search/);
+
+	// Toggling hideTags off persists to localStorage
+	context.toggleHideTags();
+	assert.equal(store.get("cfdb-hide-tags"), "0");
+	assert.equal(elements["hide-tags-btn"].getAttribute("aria-pressed"), "false");
+});
+
+test("URL state, stats solved count, resetFilters, and random pick work end to end", () => {
+	const { context, elements, loc, setAll } = loadIndexApp({
+		search: "?status=unsolved&tagMode=and&tags=dp,trees&sort=id-asc",
+		storage: { "cfdb-hide-tags": "1" },
+		randomValue: 0,
+	});
+	const problems = [
+		{
+			id: "1900A",
+			contestId: 1900,
+			index: "A",
+			name: "Solved DP Tree",
+			rating: 1500,
+			solvedCount: 1000,
+			tags: ["dp", "trees"],
+			hasSolution: true,
+			url: "https://codeforces.com/contest/1900/problem/A",
+		},
+		{
+			id: "1900B",
+			contestId: 1900,
+			index: "B",
+			name: "Unsolved DP Tree",
+			rating: 1600,
+			solvedCount: 800,
+			tags: ["dp", "trees"],
+			hasSolution: false,
+			url: "https://codeforces.com/contest/1900/problem/B",
+		},
+		{
+			id: "1900C",
+			contestId: 1900,
+			index: "C",
+			name: "Unsolved DP Only",
+			rating: 1400,
+			solvedCount: 900,
+			tags: ["dp"],
+			hasSolution: false,
+			url: "https://codeforces.com/contest/1900/problem/C",
+		},
+	];
+	setAll(problems);
+	context.restoreState();
+	context.apply();
+
+	assert.equal(elements["f-status"].value, "unsolved");
+	assert.equal(elements["f-sort"].value, "id-asc");
+	assert.equal(elements["tag-mode-and"].getAttribute("aria-pressed"), "true");
+	assert.equal(vm.runInContext("FILTERED.length", context), 1);
+	assert.equal(vm.runInContext("FILTERED[0].id", context), "1900B");
+	assert.match(collectText(elements["stats-line"]), /1/);
+	assert.match(collectText(elements["stats-line"]), /0 solved/);
+	assert.equal(elements["random-btn"].disabled, false);
+
+	// resetFilters resets status, tagMode, sort, tags, URL, but preserves hideTags
+	context.resetFilters();
+	assert.equal(elements["f-status"].value, "all");
+	assert.equal(elements["f-sort"].value, "id-desc");
+	assert.equal(elements["tag-mode-or"].getAttribute("aria-pressed"), "true");
+	assert.equal(loc.search, "");
+	assert.equal(vm.runInContext("hideTags", context), true);
+	assert.equal(vm.runInContext("FILTERED.length", context), 3);
+	assert.match(collectText(elements["stats-line"]), /1 solved/);
+
+	// Random pick prefers unsolved when status === "all"
+	context.openRandomProblem();
+	assert.equal(vm.runInContext("currentProblem.hasSolution", context), false);
+
+	// Random button disables when filtered list is empty
+	elements["f-search"].value = "no-such-problem-xyz";
+	context.apply();
+	assert.equal(elements["random-btn"].disabled, true);
 });

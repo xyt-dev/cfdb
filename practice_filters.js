@@ -38,10 +38,10 @@
 		let rawList = [];
 		if (Array.isArray(value)) {
 			rawList = value;
-		} else if (value instanceof Set) {
+		} else if (typeof value === "string") {
+			rawList = value ? value.split(",") : [];
+		} else if (value && typeof value[Symbol.iterator] === "function") {
 			rawList = Array.from(value);
-		} else if (typeof value === "string" && value) {
-			rawList = value.split(",");
 		}
 		const seen = new Set();
 		const out = [];
