@@ -275,6 +275,7 @@ const INDEX_HTML_PATH = path.join(__dirname, "..", "index.html");
 function makeMockElement(id = "", tag = "div") {
 	const classes = new Set();
 	const attrs = new Map();
+	const listeners = new Map();
 	return {
 		id,
 		tagName: tag.toUpperCase(),
@@ -312,6 +313,13 @@ function makeMockElement(id = "", tag = "div") {
 		getAttribute(name) {
 			return attrs.has(name) ? attrs.get(name) : null;
 		},
+		addEventListener(type, fn) {
+			if (!listeners.has(type)) listeners.set(type, []);
+			listeners.get(type).push(fn);
+		},
+		dispatch(type) {
+			for (const fn of listeners.get(type) || []) fn();
+		},
 		replaceChildren(...nodes) {
 			this.children = [...nodes];
 		},
@@ -332,6 +340,17 @@ function collectText(node) {
 	return parts.join(" ");
 }
 
+function collectTextAndTitles(node) {
+	if (!node) return "";
+	const parts = [];
+	if (node.textContent) parts.push(node.textContent);
+	if (node.title) parts.push(node.title);
+	if (Array.isArray(node.children)) {
+		for (const child of node.children) parts.push(collectTextAndTitles(child));
+	}
+	return parts.join(" ");
+}
+
 function findById(node, id) {
 	if (!node) return null;
 	if (node.id === id) return node;
@@ -344,15 +363,21 @@ function findById(node, id) {
 	return null;
 }
 
-function loadIndexApp({ search = "", storage = {}, randomValue = 0 } = {}) {
+function loadIndexApp({
+	search = "",
+	hash = "",
+	storage = {},
+	randomValue = 0,
+	problems = null,
+} = {}) {
 	const source = fs.readFileSync(INDEX_HTML_PATH, "utf8");
 	const scriptStartTag = "<script>\n      /* ═══ i18n";
 	const startIdx = source.indexOf(scriptStartTag);
 	assert.ok(startIdx >= 0, "main script block not found");
 	const scriptBodyStart = source.indexOf("\n", startIdx) + 1;
-	const bindIdx = source.indexOf("/* 事件绑定 */", scriptBodyStart);
-	assert.ok(bindIdx > scriptBodyStart, "event binding marker not found");
-	const script = source.slice(scriptBodyStart, bindIdx);
+	const scriptEndIdx = source.lastIndexOf("</script>");
+	assert.ok(scriptEndIdx > scriptBodyStart, "closing script tag not found");
+	const script = source.slice(scriptBodyStart, scriptEndIdx);
 
 	const elements = {
 		"f-rmin": makeMockElement("f-rmin", "input"),
@@ -366,6 +391,10 @@ function loadIndexApp({ search = "", storage = {}, randomValue = 0 } = {}) {
 		"tag-mode-and": makeMockElement("tag-mode-and", "button"),
 		"random-btn": makeMockElement("random-btn", "button"),
 		"hide-tags-btn": makeMockElement("hide-tags-btn", "button"),
+		"rebuild-btn": makeMockElement("rebuild-btn", "button"),
+		"progress-bar": makeMockElement("progress-bar", "div"),
+		"progress-text": makeMockElement("progress-text", "span"),
+		"progress-fill": makeMockElement("progress-fill", "div"),
 		"stats-line": makeMockElement("stats-line", "div"),
 		"total-line": makeMockElement("total-line", "div"),
 		tbody: makeMockElement("tbody", "tbody"),
@@ -382,9 +411,10 @@ function loadIndexApp({ search = "", storage = {}, randomValue = 0 } = {}) {
 	elements["f-sort"].value = DEFAULT_SORT;
 	elements["f-status"].value = DEFAULT_STATUS;
 
+	let remoteProblems = problems;
 	const store = new Map(Object.entries(storage));
 	const historyUrls = [];
-	const loc = { pathname: "/", search, hash: "" };
+	const loc = { pathname: "/", search, hash };
 	const context = vm.createContext({
 		console,
 		URLSearchParams,
@@ -399,12 +429,12 @@ function loadIndexApp({ search = "", storage = {}, randomValue = 0 } = {}) {
 		history: {
 			replaceState: (_state, _title, url) => {
 				historyUrls.push(url);
-				const [pathAndSearch, hash = ""] = String(url).split("#");
+				const [pathAndSearch, nextHash = ""] = String(url).split("#");
 				const qIndex = pathAndSearch.indexOf("?");
 				loc.pathname =
 					qIndex >= 0 ? pathAndSearch.slice(0, qIndex) : pathAndSearch;
 				loc.search = qIndex >= 0 ? pathAndSearch.slice(qIndex) : "";
-				loc.hash = hash ? "#" + hash : "";
+				loc.hash = nextHash ? "#" + nextHash : "";
 			},
 			pushState: (_state, _title, url) => {
 				historyUrls.push(url);
@@ -423,7 +453,24 @@ function loadIndexApp({ search = "", storage = {}, randomValue = 0 } = {}) {
 		window: {
 			addEventListener: () => {},
 		},
-		fetch: () => new Promise(() => {}),
+		fetch: (url) => {
+			if (url === "/api/problems" && remoteProblems !== null) {
+				return Promise.resolve({ json: async () => remoteProblems });
+			}
+			if (url === "/api/progress") {
+				return Promise.resolve({
+					json: async () => ({
+						stage: "idle",
+						done: 0,
+						total: 0,
+						fetched: 0,
+						cached: 0,
+						failed: 0,
+					}),
+				});
+			}
+			return new Promise(() => {});
+		},
 		setTimeout: () => 0,
 		clearTimeout: () => {},
 	});
@@ -432,7 +479,18 @@ function loadIndexApp({ search = "", storage = {}, randomValue = 0 } = {}) {
 		context.__seed = list;
 		vm.runInContext("ALL = __seed;", context);
 	};
-	return { context, elements, store, loc, historyUrls, setAll };
+	const setRemoteProblems = (list) => {
+		remoteProblems = list;
+	};
+	return {
+		context,
+		elements,
+		store,
+		loc,
+		historyUrls,
+		setAll,
+		setRemoteProblems,
+	};
 }
 
 test("index.html wires practice_filters.js, controls, id-desc default, and full EN/ZH i18n parity", () => {
@@ -466,6 +524,7 @@ test("index.html wires practice_filters.js, controls, id-desc default, and full 
 			);
 		}
 	}
+	assert.deepEqual(Object.keys(i18n.en).sort(), Object.keys(i18n.zh).sort());
 });
 
 test("hideTags masks list and detail tags, survives language switch, reveals on click/editorial, and resets on next problem", () => {
@@ -497,25 +556,27 @@ test("hideTags masks list and detail tags, survives language switch, reveals on 
 	setAll([probA, probB]);
 	context.apply();
 
-	const listText = collectText(elements.tbody);
-	assert.equal(listText.includes("dp"), false);
-	assert.equal(listText.includes("graphs"), false);
+	const listCombined = collectTextAndTitles(elements.tbody);
+	assert.equal(listCombined.includes("dp"), false);
+	assert.equal(listCombined.includes("graphs"), false);
 	assert.equal(elements["hide-tags-btn"].getAttribute("aria-pressed"), "true");
 
 	context.showDetail(probA);
-	const maskedMeta = collectText(elements["detail-meta"]);
+	const maskedMeta = collectTextAndTitles(elements["detail-meta"]);
 	assert.equal(maskedMeta.includes("dp"), false);
 	assert.equal(maskedMeta.includes("trees"), false);
-	assert.ok(findById(elements["detail-meta"], "reveal-tags-btn"));
+	const revealBtn = findById(elements["detail-meta"], "reveal-tags-btn");
+	assert.ok(revealBtn);
 
 	// Review Focus #1: language toggle must keep unrevealed tags hidden
 	context.toggleLang();
-	const afterLangMeta = collectText(elements["detail-meta"]);
+	const afterLangMeta = collectTextAndTitles(elements["detail-meta"]);
 	assert.equal(afterLangMeta.includes("dp"), false);
-	assert.ok(findById(elements["detail-meta"], "reveal-tags-btn"));
+	const zhRevealBtn = findById(elements["detail-meta"], "reveal-tags-btn");
+	assert.ok(zhRevealBtn);
 
-	// Clicking reveal shows tags for probA and survives another language toggle
-	context.revealCurrentTags();
+	// Clicking reveal button shows tags for probA and survives another language toggle
+	zhRevealBtn.onclick();
 	assert.match(collectText(elements["detail-meta"]), /dp \/ trees/);
 	assert.equal(findById(elements["detail-meta"], "reveal-tags-btn"), null);
 	context.toggleLang();
@@ -523,18 +584,49 @@ test("hideTags masks list and detail tags, survives language switch, reveals on 
 
 	// Review Focus #2: opening probB must re-hide tags
 	context.showDetail(probB);
-	const probBMeta = collectText(elements["detail-meta"]);
+	const probBMeta = collectTextAndTitles(elements["detail-meta"]);
 	assert.equal(probBMeta.includes("graphs"), false);
 	assert.ok(findById(elements["detail-meta"], "reveal-tags-btn"));
 
-	// Switching to editorial reveals probB tags automatically
+	// Switching to editorial reveals probB tags automatically; returning to statement re-hides them while unrevealed
 	context.switchTab("editorial");
 	assert.match(collectText(elements["detail-meta"]), /graphs \/ binary search/);
+	context.switchTab("statement");
+	assert.equal(collectTextAndTitles(elements["detail-meta"]).includes("graphs"), false);
+	assert.ok(findById(elements["detail-meta"], "reveal-tags-btn"));
 
-	// Toggling hideTags off persists to localStorage
+	// Empty tags with hideTags: masked initially, clean reveal without trailing separator
+	const probEmpty = {
+		id: "2002C",
+		contestId: 2002,
+		index: "C",
+		name: "Gamma",
+		rating: 1200,
+		solvedCount: 900,
+		tags: [],
+		hasSolution: false,
+		url: "https://codeforces.com/contest/2002/problem/C",
+	};
+	context.showDetail(probEmpty);
+	const emptyRevealBtn = findById(elements["detail-meta"], "reveal-tags-btn");
+	assert.ok(emptyRevealBtn);
+	emptyRevealBtn.onclick();
+	assert.equal(findById(elements["detail-meta"], "reveal-tags-btn"), null);
+	assert.equal(collectText(elements["detail-meta"]).trim().endsWith("·"), false);
+
+	// Toggling hideTags in detail view updates both detail header and list rows for showList()
 	context.toggleHideTags();
 	assert.equal(store.get("cfdb-hide-tags"), "0");
 	assert.equal(elements["hide-tags-btn"].getAttribute("aria-pressed"), "false");
+	context.showList();
+	assert.match(collectText(elements.tbody), /graphs/);
+
+	context.showDetail(probA);
+	context.toggleHideTags();
+	assert.equal(store.get("cfdb-hide-tags"), "1");
+	context.showList();
+	assert.equal(collectTextAndTitles(elements.tbody).includes("graphs"), false);
+	assert.equal(collectTextAndTitles(elements.tbody).includes("dp"), false);
 });
 
 test("URL state, stats solved count, resetFilters, and random pick work end to end", () => {
@@ -609,4 +701,81 @@ test("URL state, stats solved count, resetFilters, and random pick work end to e
 	elements["f-search"].value = "no-such-problem-xyz";
 	context.apply();
 	assert.equal(elements["random-btn"].disabled, true);
+});
+
+test("startup bindings, direct hash boot, status change event, pagination, refreshData, and random fallbacks", async () => {
+	const seeded = Array.from({ length: 55 }, (_, i) => ({
+		id: `${2100 + i}A`,
+		contestId: 2100 + i,
+		index: "A",
+		name: `Problem ${i}`,
+		rating: 1200 + (i % 5) * 100,
+		solvedCount: 100 + i,
+		tags: i % 2 === 0 ? ["dp", "trees"] : ["dp"],
+		hasSolution: i === 0,
+		url: `https://codeforces.com/contest/${2100 + i}/problem/A`,
+	}));
+
+	// Startup disables Random before /api/problems resolves
+	const pendingApp = loadIndexApp();
+	assert.equal(pendingApp.elements["random-btn"].disabled, true);
+
+	// Direct #/problem/ hash boot with cfdb-hide-tags=1 keeps tags masked and restores clamped page
+	const app = loadIndexApp({
+		search: "?page=99",
+		hash: "#/problem/2100A",
+		storage: { "cfdb-hide-tags": "1" },
+		problems: seeded,
+		randomValue: 0,
+	});
+	await new Promise((r) => setImmediate(r));
+	await new Promise((r) => setImmediate(r));
+
+	assert.equal(vm.runInContext("currentProblem.id", app.context), "2100A");
+	assert.equal(
+		collectTextAndTitles(app.elements["detail-meta"]).includes("dp"),
+		false,
+	);
+	assert.ok(findById(app.elements["detail-meta"], "reveal-tags-btn"));
+	assert.equal(vm.runInContext("page", app.context), 2);
+
+	// Back to list, dispatch real #f-status change listener + setTagMode + go() URL updates
+	app.context.showList();
+	app.elements["f-status"].value = "solved";
+	app.elements["f-status"].dispatch("change");
+	assert.equal(vm.runInContext("FILTERED.length", app.context), 1);
+	assert.equal(app.loc.search, "?status=solved");
+	// Random pick with status === "solved" opens the solved problem
+	app.context.openRandomProblem();
+	assert.equal(vm.runInContext("currentProblem.id", app.context), "2100A");
+
+	// Reset back to all, switch tagMode to AND and page 2
+	app.context.showList();
+	app.context.resetFilters();
+	app.context.setTagMode("and");
+	assert.equal(app.loc.search, "?tagMode=and");
+	app.context.go(2);
+	assert.equal(app.loc.search, "?tagMode=and&page=2");
+
+	// refreshData preserves filters/page and recomputes solved count
+	const updated = seeded.map((p, idx) =>
+		idx < 3 ? { ...p, hasSolution: true } : p,
+	);
+	app.setRemoteProblems(updated);
+	await app.context.refreshData();
+	assert.equal(vm.runInContext("page", app.context), 2);
+	assert.match(collectText(app.elements["stats-line"]), /3 solved/);
+
+	// Random pick falls back cleanly when all filtered problems are solved, and is no-op when empty
+	const allSolved = updated.slice(0, 3);
+	app.setAll(allSolved);
+	app.context.apply();
+	app.context.openRandomProblem();
+	assert.equal(vm.runInContext("currentProblem.hasSolution", app.context), true);
+
+	app.context.showList();
+	app.elements["f-search"].value = "no-match-anywhere";
+	app.context.apply();
+	app.context.openRandomProblem();
+	assert.equal(vm.runInContext("currentProblem", app.context), null);
 });
