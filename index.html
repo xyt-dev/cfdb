@@ -1542,11 +1542,8 @@
           localStorage.setItem("cfdb-hide-tags", hideTags ? "1" : "0");
         } catch (e) {}
         syncHideTagsButton();
-        if (currentProblem) {
-          renderDetailMeta();
-        } else {
-          render();
-        }
+        render();
+        if (currentProblem) renderDetailMeta();
       }
       function setTagMode(mode) {
         const next = mode === "and" ? "and" : "or";
